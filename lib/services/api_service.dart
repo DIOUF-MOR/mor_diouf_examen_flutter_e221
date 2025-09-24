@@ -1,7 +1,8 @@
 import 'dart:convert';
-
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import '../models/product.dart';
+
 class ApiService {
   static const String baseUrl = 'https://api-exam-flutter-l3.smartek.sn/api';
 
@@ -35,6 +36,7 @@ class ApiService {
         },
         body: body,
       );
+
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
         if (data['token'] == null) {
@@ -45,7 +47,6 @@ class ApiService {
         await prefs.setString('token', data['token']);
         return data;
       } else {
-
         try {
           final errorData = json.decode(response.body);
           throw Exception(errorData['message'] ?? 'Login failed');
@@ -59,7 +60,27 @@ class ApiService {
     }
   }
 
-  static Future<List<dynamic>> getProducts() async {
+  static Future<List<Product>> getProducts() async {
+    final headers = await getHeaders();
+    final response = await http.get(
+      Uri.parse('$baseUrl/products'),
+      headers: headers,
+    );
+
+    if (response.statusCode == 200) {
+      final jsonResponse = json.decode(response.body);
+      if (jsonResponse['success'] == true && jsonResponse['data'] != null) {
+        final List<dynamic> productsData = jsonResponse['data'];
+        return productsData.map((json) => Product.fromJson(json)).toList();
+      }
+      return [];
+    } else {
+      throw Exception('Failed to load products: ${response.body}');
+    }
+  }
+
+  // Backward compatibility: return raw dynamic data for existing screens
+  static Future<List<dynamic>> getProductsRaw() async {
     final headers = await getHeaders();
     final response = await http.get(
       Uri.parse('$baseUrl/products'),
@@ -77,7 +98,26 @@ class ApiService {
     }
   }
 
-  static Future<Map<String, dynamic>> getProduct(String id) async {
+  static Future<Product> getProduct(String id) async {
+    final headers = await getHeaders();
+    final response = await http.get(
+      Uri.parse('$baseUrl/products/$id'),
+      headers: headers,
+    );
+
+    if (response.statusCode == 200) {
+      final jsonResponse = json.decode(response.body);
+      if (jsonResponse['success'] == true && jsonResponse['data'] != null) {
+        return Product.fromJson(jsonResponse['data']);
+      }
+      throw Exception('Product not found');
+    } else {
+      throw Exception('Failed to load product');
+    }
+  }
+
+  // Backward compatibility: return raw dynamic data
+  static Future<Map<String, dynamic>> getProductRaw(String id) async {
     final headers = await getHeaders();
     final response = await http.get(
       Uri.parse('$baseUrl/products/$id'),
@@ -95,7 +135,7 @@ class ApiService {
     }
   }
 
-  static Future<Map<String, dynamic>> createProduct(Map<String, dynamic> data) async {
+  static Future<Product> createProduct(Map<String, dynamic> data) async {
     final headers = await getHeaders();
     final body = {
       'nom': data['name'] ?? data['nom'],
@@ -104,6 +144,16 @@ class ApiService {
       'categorie': data['category'] ?? data['categorie'] ?? 'general',
       'stock': data['stock'] ?? 10,
     };
+
+    // Handle images - if it's a simple URL string, convert to expected format
+    if (data['images'] != null) {
+      if (data['images'] is String) {
+        // For backward compatibility with URL strings
+        body['imageUrl'] = data['images'];
+      } else if (data['images'] is List) {
+        body['images'] = data['images'];
+      }
+    }
 
     final response = await http.post(
       Uri.parse('$baseUrl/products'),
@@ -113,13 +163,14 @@ class ApiService {
 
     if (response.statusCode == 201 || response.statusCode == 200) {
       final jsonResponse = json.decode(response.body);
-      return jsonResponse['data'] ?? jsonResponse;
+      final productData = jsonResponse['data'] ?? jsonResponse;
+      return Product.fromJson(productData);
     } else {
       throw Exception('Failed to create product: ${response.body}');
     }
   }
 
-  static Future<Map<String, dynamic>> updateProduct(String id, Map<String, dynamic> data) async {
+  static Future<Product> updateProduct(String id, Map<String, dynamic> data) async {
     final headers = await getHeaders();
     final body = {
       'nom': data['name'] ?? data['nom'],
@@ -129,6 +180,80 @@ class ApiService {
       'stock': data['stock'] ?? 10,
     };
 
+    // Handle images
+    if (data['images'] != null) {
+      if (data['images'] is String) {
+        body['imageUrl'] = data['images'];
+      } else if (data['images'] is List) {
+        body['images'] = data['images'];
+      }
+    }
+
+    final response = await http.put(
+      Uri.parse('$baseUrl/products/$id'),
+      headers: headers,
+      body: json.encode(body),
+    );
+
+    if (response.statusCode == 200) {
+      final jsonResponse = json.decode(response.body);
+      final productData = jsonResponse['data'] ?? jsonResponse;
+      return Product.fromJson(productData);
+    } else {
+      throw Exception('Failed to update product: ${response.body}');
+    }
+  }
+
+  // Backward compatibility methods for raw data
+  static Future<Map<String, dynamic>> createProductRaw(Map<String, dynamic> data) async {
+    final headers = await getHeaders();
+    final body = {
+      'nom': data['name'] ?? data['nom'],
+      'description': data['description'],
+      'prix': data['price'] ?? data['prix'],
+      'categorie': data['category'] ?? data['categorie'] ?? 'general',
+      'stock': data['stock'] ?? 10,
+    };
+
+    if (data['images'] != null) {
+      if (data['images'] is String) {
+        body['imageUrl'] = data['images'];
+      } else if (data['images'] is List) {
+        body['images'] = data['images'];
+      }
+    }
+
+    final response = await http.post(
+      Uri.parse('$baseUrl/products'),
+      headers: headers,
+      body: json.encode(body),
+    );
+    print(response.body);
+    if (response.statusCode == 201 || response.statusCode == 200) {
+      final jsonResponse = json.decode(response.body);
+      return jsonResponse['data'] ?? jsonResponse;
+    } else {
+      throw Exception('Failed to create product: ${response.body}');
+    }
+  }
+
+  static Future<Map<String, dynamic>> updateProductRaw(String id, Map<String, dynamic> data) async {
+    final headers = await getHeaders();
+    final body = {
+      'nom': data['name'] ?? data['nom'],
+      'description': data['description'],
+      'prix': data['price'] ?? data['prix'],
+      'categorie': data['category'] ?? data['categorie'] ?? 'general',
+      'stock': data['stock'] ?? 10,
+    };
+
+    if (data['images'] != null) {
+      if (data['images'] is String) {
+        body['imageUrl'] = data['images'];
+      } else if (data['images'] is List) {
+        body['images'] = data['images'];
+      }
+    }
 
     final response = await http.put(
       Uri.parse('$baseUrl/products/$id'),
